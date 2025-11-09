@@ -15,9 +15,9 @@ const char *time_slots[HOURS] = {"8-9","9-10","10-11","11-12","12-1","1-2","2-3"
 typedef struct {
     char name[NAME_LEN];
     char teacher[NAME_LEN];
-    int req;            // required weekly periods
+    int req;
     int remaining;
-    int is_lab;         // 1 if lab (needs 2 consecutive hours)
+    int is_lab;
 } Subject;
 
 typedef struct {
@@ -29,9 +29,8 @@ int subj_count = 0;
 int teach_count = 0;
 Subject subjects[MAX_SUBJ];
 Teacher teachers[MAX_TEACH];
-int timetable_idx[DAYS][HOURS]; // subject index or -1
+int timetable_idx[DAYS][HOURS];
 
-// ----------------- Helper Functions -----------------
 int get_teacher_index(const char *name) {
     for (int i = 0; i < teach_count; ++i)
         if (strcmp(teachers[i].name, name) == 0) return i;
@@ -58,41 +57,81 @@ int teacher_available(int s_idx, int d, int h) {
     return 1;
 }
 
-// avoid same subject consecutively in a day
 int violates_consecutive_rule(int s_idx, int d, int h) {
     if (h > 0 && timetable_idx[d][h - 1] == s_idx) return 1;
     return 0;
 }
 
-// avoid same subject more than once per day
 int subject_already_scheduled_today(int s_idx, int d) {
-    for (int h = 0; h < HOURS; ++h) {
+    for (int h = 0; h < HOURS; ++h)
         if (timetable_idx[d][h] == s_idx)
             return 1;
-    }
     return 0;
 }
 
-// ----------------- Teacher Availability -----------------
-void set_teacher_availability() {
-    printf("\n--- Set Teacher Availability ---\n");
-    for (int t = 0; t < teach_count; ++t) {
-        printf("Set unavailable periods for teacher '%s' (1 = unavailable, 0 = available):\n", teachers[t].name);
-        for (int d = 0; d < DAYS; ++d) {
-            printf("%s:\n", day_names[d]);
-            for (int h = 0; h < HOURS; ++h) {
-                if (h == 5) continue; // skip break
-                printf("  %s: ", time_slots[h]);
-                int val;
-                scanf("%d", &val);
-                teachers[t].unavailable[d][h] = val ? 1 : 0;
-            }
+// --------------- LOAD SUBJECTS FROM FILE -----------------
+void load_subjects_from_file(const char *filename) {
+    FILE *f = fopen(filename, "r");
+    if (!f) {
+        printf("Error: Could not open %s\n", filename);
+        exit(1);
+    }
+
+    char line[256];
+    fgets(line, sizeof(line), f); // skip header
+    while (fgets(line, sizeof(line), f)) {
+        if (line[0] == '#' || strlen(line) < 3) continue;
+        char subj[64], teacher[64];
+        int req, lab;
+        if (sscanf(line, "%63[^,],%63[^,],%d,%d", subj, teacher, &req, &lab) == 4) {
+            strncpy(subjects[subj_count].name, subj, NAME_LEN);
+            strncpy(subjects[subj_count].teacher, teacher, NAME_LEN);
+            subjects[subj_count].req = req;
+            subjects[subj_count].remaining = req;
+            subjects[subj_count].is_lab = lab;
+            get_teacher_index(teacher);
+            subj_count++;
         }
     }
-    getchar(); // clear newline
+    fclose(f);
+    printf("✅ Loaded %d subjects from %s\n", subj_count, filename);
 }
 
-// ----------------- Backtracking Solver -----------------
+// --------------- LOAD AVAILABILITY FROM FILE -----------------
+void load_availability_from_file(const char *filename) {
+    FILE *f = fopen(filename, "r");
+    if (!f) {
+        printf("Warning: Could not open %s. Assuming all available.\n", filename);
+        return;
+    }
+
+    char line[256], teacher[64], day[32], hour[16];
+    int unavailable;
+    while (fgets(line, sizeof(line), f)) {
+        if (line[0] == '#' || strlen(line) < 3) continue;
+        if (sscanf(line, "%63[^,],%31[^,],%15[^,],%d", teacher, day, hour, &unavailable) == 4) {
+            int t_idx = get_teacher_index(teacher);
+
+            // find day index
+            int d = -1;
+            for (int i = 0; i < DAYS; ++i)
+                if (strcasecmp(day, day_names[i]) == 0) d = i;
+            if (d == -1) continue;
+
+            // find hour index
+            int h = -1;
+            for (int i = 0; i < HOURS; ++i)
+                if (strcmp(hour, time_slots[i]) == 0) h = i;
+            if (h == -1) continue;
+
+            teachers[t_idx].unavailable[d][h] = unavailable;
+        }
+    }
+    fclose(f);
+    printf("✅ Loaded teacher availability from %s\n", filename);
+}
+
+// --------------- BACKTRACKING SOLVER -----------------
 int solve_slot(int slot_idx) {
     if (slot_idx >= DAYS * HOURS) {
         for (int i = 0; i < subj_count; ++i)
@@ -155,7 +194,7 @@ int solve_slot(int slot_idx) {
     return 0;
 }
 
-// ----------------- Display -----------------
+// --------------- DISPLAY & EXPORT -----------------
 void print_timetable_console() {
     printf("\n================ SMART TIMETABLE ================\n\n");
     printf("%-10s", "Days");
@@ -167,13 +206,9 @@ void print_timetable_console() {
     for (int d = 0; d < DAYS; ++d) {
         printf("%-10s", day_names[d]);
         for (int h = 0; h < HOURS; ++h) {
-            if (h == 5) {
-                printf("%-18s", "Break");
-                continue;
-            }
+            if (h == 5) { printf("%-18s", "Break"); continue; }
             int idx = timetable_idx[d][h];
-            if (idx == -1)
-                printf("%-18s", "-");
+            if (idx == -1) printf("%-18s", "-");
             else {
                 char cell[128];
                 snprintf(cell, sizeof(cell), "%s (%s)", subjects[idx].name, subjects[idx].teacher);
@@ -204,47 +239,19 @@ void export_csv(const char *filename) {
         }
         fprintf(f, "\n");
     }
-
     fclose(f);
-    printf("\n✅ Timetable exported to %s\n", filename);
+    printf("✅ Timetable exported to %s\n", filename);
 }
 
-// ----------------- Main -----------------
+// --------------- MAIN -----------------
 int main() {
     printf("==== SMART TIMETABLE SCHEDULER ====\n");
-    printf("Grid: Days x Hours (6 x 8, Monday-Saturday, 8-9 to 3-4)\n\n");
-
     for (int d = 0; d < DAYS; ++d)
         for (int h = 0; h < HOURS; ++h)
             timetable_idx[d][h] = -1;
 
-    printf("Enter number of subjects: ");
-    scanf("%d", &subj_count); getchar();
-
-    for (int i = 0; i < subj_count; ++i) {
-        char line[128];
-
-        printf("\nSubject %d name: ", i + 1);
-        fgets(line, sizeof(line), stdin); trim_newline(line);
-        strncpy(subjects[i].name, line, NAME_LEN); subjects[i].name[NAME_LEN-1]=0;
-
-        printf("Teacher name for '%s': ", subjects[i].name);
-        fgets(line, sizeof(line), stdin); trim_newline(line);
-        strncpy(subjects[i].teacher, line, NAME_LEN); subjects[i].teacher[NAME_LEN-1]=0;
-
-        get_teacher_index(subjects[i].teacher);
-
-        printf("Required weekly periods for '%s' (0-%d): ", subjects[i].name, DAYS*HOURS);
-        int req; scanf("%d", &req); getchar();
-        subjects[i].req = req;
-        subjects[i].remaining = req;
-
-        printf("Is '%s' a lab subject? (1 = Yes, 0 = No): ", subjects[i].name);
-        int lab_flag; scanf("%d", &lab_flag); getchar();
-        subjects[i].is_lab = lab_flag;
-    }
-
-    set_teacher_availability();
+    load_subjects_from_file("subjects.txt");
+    load_availability_from_file("availability.txt");
 
     printf("\nScheduling...\n");
     int success = solve_slot(0);

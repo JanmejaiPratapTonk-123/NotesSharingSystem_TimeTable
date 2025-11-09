@@ -1,0 +1,5 @@
+# Format: Subject,Teacher,WeeklyPeriods,IsLab
+Maths,Mr.A,5,0
+Physics,Dr.B,4,1
+Chemistry,Dr.C,4,0
+English,Ms.D,3,0

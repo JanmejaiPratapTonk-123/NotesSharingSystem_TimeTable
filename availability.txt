@@ -1,0 +1,6 @@
+# Format: Teacher,Day,Hour,Unavailable(1/0)
+Mr.A,Monday,9-10,1
+Mr.A,Wednesday,12-1,1
+Dr.B,Tuesday,8-9,1
+Dr.B,Friday,10-11,1
+Ms.D,Thursday,1-2,1
